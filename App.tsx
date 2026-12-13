@@ -316,12 +316,13 @@ export default function App() {
       let targetR = -1;
       let targetC = -1;
 
-      // Find first empty spot in the active word
+      // Find the first empty or wrong spot in the active word: a wrong (red) letter is
+      // replaced by the next one, otherwise a word with a mistake could never be finished.
       for (let i = 0; i < word.word.length; i++) {
           const r = word.direction === 'across' ? word.row : word.row + i;
           const c = word.direction === 'across' ? word.col + i : word.col;
           const key = `${r}-${c}`;
-          if (!userInputs[key]) {
+          if (userInputs[key] !== word.word[i]) {
               targetR = r;
               targetC = c;
               break;
@@ -607,7 +608,7 @@ export default function App() {
          </button>
          
          {/* Centered Title */}
-         <div className="text-center absolute left-0 right-0 pointer-events-none">
+         <div className="text-center absolute left-0 right-0 pointer-events-none hidden sm:block">
              <div className="inline-block pointer-events-auto">
                  <h2 className="font-black text-brand-dark text-lg uppercase tracking-widest leading-none">{puzzle?.title}</h2>
                  <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full inline-block mt-1">

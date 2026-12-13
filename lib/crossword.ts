@@ -14,29 +14,26 @@ const key = (r: number, c: number) => r + ',' + c;
 
 class Board {
   letters = new Map<string, string>();
+  /** Vilka riktningar som redan går genom en ruta – ett ord får bara korsa, aldrig ligga ovanpå ett annat. */
+  dirs = new Map<string, Set<'across' | 'down'>>();
   slots: Slot[] = [];
 
   fits(word: string, row: number, col: number, dir: 'across' | 'down') {
     let crossings = 0;
+    // Rutorna före och efter ordet måste vara tomma, annars växer ordet ihop med ett annat.
+    const beforeR = dir === 'across' ? row : row - 1;
+    const beforeC = dir === 'across' ? col - 1 : col;
+    const afterR = dir === 'across' ? row : row + word.length;
+    const afterC = dir === 'across' ? col + word.length : col;
+    if (this.letters.has(key(beforeR, beforeC)) || this.letters.has(key(afterR, afterC))) return -1;
     for (let i = 0; i < word.length; i += 1) {
       const r = dir === 'across' ? row : row + i;
       const c = dir === 'across' ? col + i : col;
       const here = this.letters.get(key(r, c));
       if (here) {
-        if (here !== word[i]) return -1;
+        if (here !== word[i] || this.dirs.get(key(r, c))?.has(dir)) return -1;
         crossings += 1;
         continue;
-      }
-      // Rutorna före och efter ordet måste vara tomma – men bara i ordets ändar.
-      if (i === 0) {
-        const beforeR = dir === 'across' ? r : r - 1;
-        const beforeC = dir === 'across' ? c - 1 : c;
-        if (this.letters.has(key(beforeR, beforeC))) return -1;
-      }
-      if (i === word.length - 1) {
-        const afterR = dir === 'across' ? r : r + 1;
-        const afterC = dir === 'across' ? c + 1 : c;
-        if (this.letters.has(key(afterR, afterC))) return -1;
       }
       // Sidorna måste vara tomma, annars bildas oavsiktliga ord.
       if (dir === 'across') {
@@ -53,6 +50,9 @@ class Board {
       const r = dir === 'across' ? row : row + i;
       const c = dir === 'across' ? col + i : col;
       this.letters.set(key(r, c), word[i]);
+      const d = this.dirs.get(key(r, c)) ?? new Set<'across' | 'down'>();
+      d.add(dir);
+      this.dirs.set(key(r, c), d);
     }
     this.slots.push({ word, clue, emoji, row, col, dir });
   }
@@ -70,13 +70,15 @@ const shuffle = <T,>(arr: T[]): T[] => {
 /** Lägger orden i ett rutnät med korsningar – helt lokalt. */
 function layout(entries: BankWord[], maxWords: number): Board {
   const board = new Board();
-  const chosen = [...entries].sort((a, b) => b.word.length - a.word.length).slice(0, maxWords);
+  // Längst först; ett ord som inte får plats hoppas över och nästa provas, tills maxWords ligger.
+  const chosen = [...entries].sort((a, b) => b.word.length - a.word.length);
 
   const first = chosen.shift();
   if (!first) return board;
   board.place(first.word, first.clue, first.emoji, 0, 0, 'across');
 
   for (const entry of chosen) {
+    if (board.slots.length >= maxWords) break;
     let best: { row: number; col: number; dir: 'across' | 'down'; crossings: number } | null = null;
 
     for (const slot of board.slots) {

@@ -55,7 +55,7 @@ export const THEMES: Record<string, BankWord[]> = {
     { word: 'BÄR', clue: 'Små och goda på buskar', emoji: '🫐' },
   ],
   Sagor: [
-    { word: 'DRAGON', clue: 'Stor ödla som sprutar eld', emoji: '🐉' },
+    { word: 'DRAKE', clue: 'Sprutar eld i sagorna', emoji: '🐉' },
     { word: 'SLOTT', clue: 'Hem för kungar och prinsessor', emoji: '🏰' },
     { word: 'PRINSESSA', clue: 'Bär krona i sagorna', emoji: '👸' },
     { word: 'KUNG', clue: 'Bestämmer i sagolandet', emoji: '🤴' },
