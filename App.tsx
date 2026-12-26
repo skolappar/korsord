@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { generatePuzzle } from './services/wordService';
-import { GameMode, AgeGroup, PuzzleData, UserProgress, DifficultyLevel } from './types';
+import { GameMode, AgeGroup, PuzzleData, UserProgress, DifficultyLevel, WordPosition } from './types';
 import { Grid } from './components/Grid';
 import { DraggableWord } from './components/DraggableWord';
 import { Button } from './components/ui/Button';
@@ -21,22 +21,32 @@ const SAVED_GAME_KEY = 'korsord_saved_game';
 const STAGES = [AgeGroup.SIX, AgeGroup.EIGHT, AgeGroup.TEN, AgeGroup.TWELVE];
 const HINT_COST = 10;
 
-// Simple seeded shuffle to keep letters consistent during re-renders
-const seededShuffle = (string: string, seed: string) => {
-  const array = string.split('');
-  let m = array.length, t, i;
-  let seedNum = seed.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  
-  while (m) {
-    i = Math.floor((seedNum * m) % m); // Simple pseudo-random
-    m--;
-    t = array[m];
-    array[m] = array[i];
-    array[i] = t;
-    seedNum++; 
+// Seeded shuffle, so the letters stay where they are during re-renders. The result is never
+// the word itself (unless every letter is the same), or the child would not need to think.
+const seededShuffle = (word: string, seed: string) => {
+  let a = 2166136261;
+  for (const ch of seed + '|' + word) a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
+  // mulberry32
+  const random = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const array = Array.from(word);
+    for (let i = array.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+    if (array.join('') !== word) return array;
   }
-  return array;
+  const array = Array.from(word);
+  return [...array.slice(1), array[0]];
 };
+
+const cellKeysOf = (w: WordPosition) =>
+  Array.from(w.word, (_, i) => (w.direction === 'across' ? `${w.row}-${w.col + i}` : `${w.row + i}-${w.col}`));
 
 export default function App() {
   // --- Global State ---
@@ -151,6 +161,8 @@ export default function App() {
               setPuzzle(parsed.puzzle);
               setSolvedWords(parsed.solvedWords);
               setUserInputs(parsed.userInputs);
+              // A game saved before this fix may hold a finished word that never counted.
+              if (getMode(parsed.currentAge) !== GameMode.DRAG_WORDS) markCompletedWords(parsed.puzzle, parsed.userInputs);
               setCurrentAge(parsed.currentAge);
               setDifficulty(parsed.difficulty);
               setView('GAME');
@@ -207,13 +219,14 @@ export default function App() {
   };
 
   const handleCellClick = (r: number, c: number) => {
-    // Find word at this cell
+    // Find the words at this cell. A shared square prefers an unsolved word, and tapping
+    // it again switches to the other word.
     if (!puzzle) return;
-    const clickedWord = puzzle.words.find(w => {
-        const isHoriz = w.direction === 'across';
-        if (isHoriz) return w.row === r && c >= w.col && c < w.col + w.word.length;
-        else return w.col === c && r >= w.row && r < w.row + w.word.length;
-    });
+    const words = puzzle.words.filter(w => cellKeysOf(w).includes(`${r}-${c}`));
+    const unsolved = words.filter(w => !solvedWords.includes(w.id));
+    const pool = unsolved.length ? unsolved : words;
+    const current = pool.findIndex(w => w.id === activeWordId);
+    const clickedWord = pool[(current + 1) % pool.length];
 
     if (clickedWord) {
         setActiveWordId(clickedWord.id);
@@ -284,28 +297,22 @@ export default function App() {
             hintedWords.current.add(word.id);
             report('hint');
 
-            // Check if word is now complete
-            checkWordCompletion(word, newInputs);
+            markCompletedWords(puzzle, newInputs);
         }
     }
   };
 
-  const checkWordCompletion = (word: any, inputs: Record<string, string>) => {
-        let isWordCorrect = true;
-        for(let i=0; i<word.word.length; i++) {
-            const r = word.direction === 'across' ? word.row : word.row + i;
-            const c = word.direction === 'across' ? word.col + i : word.col;
-            const k = `${r}-${c}`;
-            if (inputs[k] !== word.word[i]) {
-                isWordCorrect = false;
-                break;
-            }
-        }
-
-        if (isWordCorrect) {
-            setSolvedWords(prev => [...prev, word.id]);
-            setActiveWordId(null);
-        }
+  // Every word whose squares all hold the right letter is solved – also one that was
+  // finished through a square it shares with the word being typed.
+  const markCompletedWords = (p: PuzzleData, inputs: Record<string, string>) => {
+        const done = p.words
+            .filter(w => cellKeysOf(w).every((k, i) => inputs[k] === w.word[i]))
+            .map(w => w.id);
+        setSolvedWords(prev => {
+            const added = done.filter(id => !prev.includes(id));
+            return added.length ? [...prev, ...added] : prev;
+        });
+        if (activeWordId && done.includes(activeWordId)) setActiveWordId(null);
   };
 
   const handleVirtualKey = (char: string) => {
@@ -334,7 +341,7 @@ export default function App() {
           const key = `${targetR}-${targetC}`;
           const newInputs = { ...userInputs, [key]: char };
           setUserInputs(newInputs);
-          checkWordCompletion(word, newInputs);
+          markCompletedWords(puzzle, newInputs);
           // The word is full but wrong: the child has to try again.
           const letters = Array.from(word.word, (_, i) => newInputs[word.direction === 'across' ? `${word.row}-${word.col + i}` : `${word.row + i}-${word.col}`]);
           if (letters.every(Boolean) && letters.join('') !== word.word) {
@@ -342,6 +349,23 @@ export default function App() {
           }
       }
   };
+
+  // Typing mode: the computer's own keyboard types too (A–Ö, the same letters as the
+  // on-screen keyboard).
+  const virtualKeyRef = useRef(handleVirtualKey);
+  virtualKeyRef.current = handleVirtualKey;
+  useEffect(() => {
+    if (view !== 'GAME' || mode !== GameMode.TYPING) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const char = e.key.toUpperCase();
+      if (!/^[A-ZÅÄÖ]$/.test(char)) return;
+      e.preventDefault();
+      virtualKeyRef.current(char);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view, mode]);
 
   // Helper for scrambled letters mode (8-10 years)
   // Counts how many of each char are already placed correctly in the active word
@@ -600,7 +624,7 @@ export default function App() {
   // --- GAME VIEW ---
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col h-screen">
+    <div className="h-screen bg-slate-100 flex flex-col overflow-y-auto md:overflow-hidden">
       {/* Top Bar */}
       <div className="bg-white p-4 pl-24 shadow-sm z-10 flex justify-between items-center shrink-0 relative">
          <button onClick={() => setView('HOME')} className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 z-20">
@@ -629,14 +653,14 @@ export default function App() {
                 disabled={!activeWordId || progress.coins < HINT_COST || (solvedWords.includes(activeWordId || ''))}
                 className={`
                     p-2 rounded-full transition-all border-2 shadow-sm flex items-center gap-1
-                    ${!activeWordId || (solvedWords.includes(activeWordId || '')) 
+                    ${!activeWordId || progress.coins < HINT_COST || (solvedWords.includes(activeWordId || '')) 
                         ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed' 
                         : 'bg-yellow-50 border-yellow-300 text-yellow-600 hover:bg-yellow-100'
                     }
                 `}
                 title={`Köp ledtråd (${HINT_COST} mynt)`}
              >
-                 <Lightbulb size={20} className={activeWordId && !solvedWords.includes(activeWordId) ? "fill-current" : ""} />
+                 <Lightbulb size={20} className={activeWordId && progress.coins >= HINT_COST && !solvedWords.includes(activeWordId) ? "fill-current" : ""} />
                  <span className="text-xs font-bold hidden sm:inline">-{HINT_COST}</span>
              </button>
 
@@ -659,7 +683,7 @@ export default function App() {
       </div>
 
       {/* Game Area */}
-      <div className="flex-1 overflow-hidden flex flex-col md:flex-row max-w-6xl mx-auto w-full">
+      <div className="flex-1 md:overflow-hidden flex flex-col md:flex-row max-w-6xl mx-auto w-full">
          
          {/* Left Side: Clue/Interaction */}
          <div className="md:w-1/3 p-4 flex flex-col gap-4 overflow-y-auto shrink-0 bg-slate-50 border-r border-slate-200">
@@ -717,7 +741,7 @@ export default function App() {
          </div>
 
          {/* Center: Grid */}
-         <div className="flex-1 p-4 flex flex-col items-center justify-center bg-slate-100 relative overflow-y-auto">
+         <div className="flex-1 p-1 sm:p-4 flex flex-col items-center bg-slate-100 relative md:overflow-y-auto">
              {puzzle && (
                  <Grid 
                     puzzle={puzzle}
@@ -736,7 +760,7 @@ export default function App() {
       </div>
 
       {/* Bottom Area: Controls vary by mode */}
-      <div className="bg-white p-2 pb-6 border-t border-slate-200 shrink-0">
+      <div className="bg-white p-2 pb-6 border-t border-slate-200 shrink-0 sticky bottom-0 z-30">
           
           {/* Case 1: Drag Letters Mode (Scrambled Letters) */}
           {mode === GameMode.DRAG_LETTERS && activeWordId && puzzle && (

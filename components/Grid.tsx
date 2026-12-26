@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { GameMode, PuzzleData, WordPosition } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { GameMode, PuzzleData } from '../types';
 
 interface GridProps {
   puzzle: PuzzleData;
@@ -27,7 +27,7 @@ export const Grid: React.FC<GridProps> = ({
 }) => {
   // Create a 2D map of the grid to easily find what letter belongs where
   const gridMap = useMemo(() => {
-    const map = new Map<string, { char: string, wordIds: string[], isStart?: boolean, wordObj?: WordPosition }>();
+    const map = new Map<string, { char: string, wordIds: string[], isStart?: boolean }>();
     
     puzzle.words.forEach(word => {
       for (let i = 0; i < word.word.length; i++) {
@@ -42,25 +42,36 @@ export const Grid: React.FC<GridProps> = ({
           char: word.word[i], 
           wordIds, 
           isStart: i === 0 || existing?.isStart,
-          wordObj: word
         });
       }
     });
     return map;
   }, [puzzle]);
 
+  // A picture put on a square that is not its own: the square shakes, so the child sees it.
+  const [wrongCell, setWrongCell] = useState<string | null>(null);
+  const wrongTimer = useRef<number | undefined>(undefined);
+  const showWrong = (key: string) => {
+    window.clearTimeout(wrongTimer.current);
+    setWrongCell(null);
+    requestAnimationFrame(() => setWrongCell(key));
+    wrongTimer.current = window.setTimeout(() => setWrongCell(null), 500);
+  };
+  useEffect(() => () => window.clearTimeout(wrongTimer.current), []);
+
   // Handle Drag Over for Word Mode
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
   };
 
-  const handleDrop = (e: React.DragEvent, wordId: string | undefined) => {
+  const handleDrop = (e: React.DragEvent, key: string, wordIds: string[]) => {
     e.preventDefault();
-    if (!wordId) return;
     const droppedWordId = e.dataTransfer.getData("text/plain");
-    // In Word Drag mode, we check if the dropped word matches the slot's word ID
-    if (droppedWordId === wordId) {
-      onDropWord(wordId);
+    // A shared square belongs to both its words: either picture may be dropped on it.
+    if (wordIds.includes(droppedWordId) && !solvedWords.includes(droppedWordId)) {
+      onDropWord(droppedWordId);
+    } else if (droppedWordId) {
+      showWrong(key);
     }
   };
 
@@ -69,7 +80,7 @@ export const Grid: React.FC<GridProps> = ({
     const cellData = gridMap.get(key);
 
     if (!cellData) {
-      return <div key={key} className="w-full h-full bg-transparent" />; // Empty spacer
+      return <div key={key} className="w-full aspect-square bg-transparent" />; // Empty spacer
     }
 
     // Check if the current cell belongs to the active word
@@ -108,14 +119,16 @@ export const Grid: React.FC<GridProps> = ({
     let textColorClass = "text-slate-700";
     let animationStyle = {};
 
-    if (isError) {
+    if (wrongCell === key) {
+        cellStyleClass = "bg-red-50 border-red-400 animate-shake z-20";
+    } else if (isError) {
         // Error state: Red, shake animation
         cellStyleClass = "bg-red-50 border-red-400 animate-shake z-20";
         textColorClass = "text-red-500";
     } else if (isActive) {
         // High priority: Active editing
         // Distinct background color and thicker border
-        cellStyleClass = "bg-brand-light border-4 border-brand shadow-lg scale-105 z-10 transition-transform duration-200";
+        cellStyleClass = "bg-brand-light border-2 sm:border-4 border-brand shadow-lg scale-105 z-10 transition-transform duration-200";
         textColorClass = "text-brand-dark";
     } else if (isAnyWordSolved && showSolvedHighlight) {
         // Solved state (or partially solved via intersection)
@@ -143,29 +156,32 @@ export const Grid: React.FC<GridProps> = ({
         animationStyle = { animationDelay: `${baseDelay + (index * stagger)}ms` };
     }
     
-    // For Drag Words: The "Drop Zone" logic
-    const isDragTarget = mode === GameMode.DRAG_WORDS && !isAnyWordSolved && cellData.wordObj?.id;
+    // For Drag Words: The "Drop Zone" logic – a square with a word still to place
+    const isDragTarget = mode === GameMode.DRAG_WORDS && cellData.wordIds.some(id => !solvedWords.includes(id));
 
     return (
       <div
         key={key}
         className={`
-          relative w-full h-full aspect-square flex items-center justify-center 
-          text-xl md:text-3xl font-bold uppercase rounded-md
+          relative w-full aspect-square flex items-center justify-center
+          md:text-3xl font-bold uppercase rounded-md
           ${cellStyleClass}
           cursor-pointer
         `}
         style={animationStyle}
         onClick={() => {
           // Tryck pa en ruta: i DRAG_WORDS lagger vi ordet har om bilden ar vald.
-          if (mode === GameMode.DRAG_WORDS && selectedWordId && !isAnyWordSolved && cellData.wordIds.includes(selectedWordId)) {
-            onDropWord(selectedWordId);
-            return;
+          if (mode === GameMode.DRAG_WORDS && selectedWordId) {
+            if (cellData.wordIds.includes(selectedWordId)) {
+              onDropWord(selectedWordId);
+              return;
+            }
+            showWrong(key);
           }
           onCellClick(r, c);
         }}
         onDragOver={isDragTarget ? handleDragOver : undefined}
-        onDrop={isDragTarget ? (e) => handleDrop(e, cellData.wordObj?.id) : undefined}
+        onDrop={isDragTarget ? (e) => handleDrop(e, key, cellData.wordIds) : undefined}
       >
         {/* Number for crossword start */}
         {cellData.isStart && (
@@ -182,13 +198,14 @@ export const Grid: React.FC<GridProps> = ({
     );
   };
 
-  // Generate grid style
+  // Generate grid style. The squares stay square: the rows follow the width of a column,
+  // and the page scrolls when the grid is taller than the screen (a big puzzle on a phone).
+  // Below md the letter size follows the square, so 16 columns still fit a phone.
   const gridStyle = {
     display: 'grid',
     gridTemplateColumns: `repeat(${puzzle.width}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${puzzle.height}, minmax(0, 1fr))`,
-    gap: '0.35rem',
-    padding: '0.5rem'
+    gridTemplateRows: `repeat(${puzzle.height}, auto)`,
+    fontSize: `min(1.5rem, calc((min(100vw, 32rem) - 1.5rem) / ${puzzle.width} * 0.6))`,
   };
 
   return (
@@ -230,7 +247,7 @@ export const Grid: React.FC<GridProps> = ({
         }
       `}</style>
       <div 
-        className="w-full max-w-lg mx-auto bg-slate-200 rounded-xl shadow-inner overflow-hidden select-none"
+        className="w-full max-w-lg mx-auto my-auto shrink-0 gap-0.5 p-1 sm:gap-[0.35rem] sm:p-2 bg-slate-200 rounded-xl shadow-inner overflow-hidden select-none"
         style={gridStyle}
       >
         {Array.from({ length: puzzle.height }).map((_, r) =>
