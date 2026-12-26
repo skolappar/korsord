@@ -653,14 +653,14 @@ export default function App() {
                 disabled={!activeWordId || progress.coins < HINT_COST || (solvedWords.includes(activeWordId || ''))}
                 className={`
                     p-2 rounded-full transition-all border-2 shadow-sm flex items-center gap-1
-                    ${!activeWordId || (solvedWords.includes(activeWordId || '')) 
+                    ${!activeWordId || progress.coins < HINT_COST || (solvedWords.includes(activeWordId || '')) 
                         ? 'bg-slate-100 border-slate-200 text-slate-300 cursor-not-allowed' 
                         : 'bg-yellow-50 border-yellow-300 text-yellow-600 hover:bg-yellow-100'
                     }
                 `}
                 title={`Köp ledtråd (${HINT_COST} mynt)`}
              >
-                 <Lightbulb size={20} className={activeWordId && !solvedWords.includes(activeWordId) ? "fill-current" : ""} />
+                 <Lightbulb size={20} className={activeWordId && progress.coins >= HINT_COST && !solvedWords.includes(activeWordId) ? "fill-current" : ""} />
                  <span className="text-xs font-bold hidden sm:inline">-{HINT_COST}</span>
              </button>
 
