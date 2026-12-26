@@ -350,6 +350,23 @@ export default function App() {
       }
   };
 
+  // Typing mode: the computer's own keyboard types too (A–Ö, the same letters as the
+  // on-screen keyboard).
+  const virtualKeyRef = useRef(handleVirtualKey);
+  virtualKeyRef.current = handleVirtualKey;
+  useEffect(() => {
+    if (view !== 'GAME' || mode !== GameMode.TYPING) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const char = e.key.toUpperCase();
+      if (!/^[A-ZÅÄÖ]$/.test(char)) return;
+      e.preventDefault();
+      virtualKeyRef.current(char);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view, mode]);
+
   // Helper for scrambled letters mode (8-10 years)
   // Counts how many of each char are already placed correctly in the active word
   // to avoid greying out all 'A's if only one is placed.
