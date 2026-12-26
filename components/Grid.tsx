@@ -80,7 +80,7 @@ export const Grid: React.FC<GridProps> = ({
     const cellData = gridMap.get(key);
 
     if (!cellData) {
-      return <div key={key} className="w-full h-full bg-transparent" />; // Empty spacer
+      return <div key={key} className="w-full aspect-square bg-transparent" />; // Empty spacer
     }
 
     // Check if the current cell belongs to the active word
@@ -128,7 +128,7 @@ export const Grid: React.FC<GridProps> = ({
     } else if (isActive) {
         // High priority: Active editing
         // Distinct background color and thicker border
-        cellStyleClass = "bg-brand-light border-4 border-brand shadow-lg scale-105 z-10 transition-transform duration-200";
+        cellStyleClass = "bg-brand-light border-2 sm:border-4 border-brand shadow-lg scale-105 z-10 transition-transform duration-200";
         textColorClass = "text-brand-dark";
     } else if (isAnyWordSolved && showSolvedHighlight) {
         // Solved state (or partially solved via intersection)
@@ -163,8 +163,8 @@ export const Grid: React.FC<GridProps> = ({
       <div
         key={key}
         className={`
-          relative w-full h-full aspect-square flex items-center justify-center 
-          text-xl md:text-3xl font-bold uppercase rounded-md
+          relative w-full aspect-square flex items-center justify-center
+          md:text-3xl font-bold uppercase rounded-md
           ${cellStyleClass}
           cursor-pointer
         `}
@@ -198,13 +198,14 @@ export const Grid: React.FC<GridProps> = ({
     );
   };
 
-  // Generate grid style
+  // Generate grid style. The squares stay square: the rows follow the width of a column,
+  // and the page scrolls when the grid is taller than the screen (a big puzzle on a phone).
+  // Below md the letter size follows the square, so 16 columns still fit a phone.
   const gridStyle = {
     display: 'grid',
     gridTemplateColumns: `repeat(${puzzle.width}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${puzzle.height}, minmax(0, 1fr))`,
-    gap: '0.35rem',
-    padding: '0.5rem'
+    gridTemplateRows: `repeat(${puzzle.height}, auto)`,
+    fontSize: `min(1.5rem, calc((min(100vw, 32rem) - 1.5rem) / ${puzzle.width} * 0.6))`,
   };
 
   return (
@@ -246,7 +247,7 @@ export const Grid: React.FC<GridProps> = ({
         }
       `}</style>
       <div 
-        className="w-full max-w-lg mx-auto bg-slate-200 rounded-xl shadow-inner overflow-hidden select-none"
+        className="w-full max-w-lg mx-auto my-auto shrink-0 gap-0.5 p-1 sm:gap-[0.35rem] sm:p-2 bg-slate-200 rounded-xl shadow-inner overflow-hidden select-none"
         style={gridStyle}
       >
         {Array.from({ length: puzzle.height }).map((_, r) =>

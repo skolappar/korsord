@@ -624,7 +624,7 @@ export default function App() {
   // --- GAME VIEW ---
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col h-screen">
+    <div className="h-screen bg-slate-100 flex flex-col overflow-y-auto md:overflow-hidden">
       {/* Top Bar */}
       <div className="bg-white p-4 pl-24 shadow-sm z-10 flex justify-between items-center shrink-0 relative">
          <button onClick={() => setView('HOME')} className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 z-20">
@@ -683,7 +683,7 @@ export default function App() {
       </div>
 
       {/* Game Area */}
-      <div className="flex-1 overflow-hidden flex flex-col md:flex-row max-w-6xl mx-auto w-full">
+      <div className="flex-1 md:overflow-hidden flex flex-col md:flex-row max-w-6xl mx-auto w-full">
          
          {/* Left Side: Clue/Interaction */}
          <div className="md:w-1/3 p-4 flex flex-col gap-4 overflow-y-auto shrink-0 bg-slate-50 border-r border-slate-200">
@@ -741,7 +741,7 @@ export default function App() {
          </div>
 
          {/* Center: Grid */}
-         <div className="flex-1 p-4 flex flex-col items-center justify-center bg-slate-100 relative overflow-y-auto">
+         <div className="flex-1 p-1 sm:p-4 flex flex-col items-center bg-slate-100 relative md:overflow-y-auto">
              {puzzle && (
                  <Grid 
                     puzzle={puzzle}
@@ -760,7 +760,7 @@ export default function App() {
       </div>
 
       {/* Bottom Area: Controls vary by mode */}
-      <div className="bg-white p-2 pb-6 border-t border-slate-200 shrink-0">
+      <div className="bg-white p-2 pb-6 border-t border-slate-200 shrink-0 sticky bottom-0 z-30">
           
           {/* Case 1: Drag Letters Mode (Scrambled Letters) */}
           {mode === GameMode.DRAG_LETTERS && activeWordId && puzzle && (
