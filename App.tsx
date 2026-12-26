@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { generatePuzzle } from './services/wordService';
-import { GameMode, AgeGroup, PuzzleData, UserProgress, DifficultyLevel } from './types';
+import { GameMode, AgeGroup, PuzzleData, UserProgress, DifficultyLevel, WordPosition } from './types';
 import { Grid } from './components/Grid';
 import { DraggableWord } from './components/DraggableWord';
 import { Button } from './components/ui/Button';
@@ -21,22 +21,32 @@ const SAVED_GAME_KEY = 'korsord_saved_game';
 const STAGES = [AgeGroup.SIX, AgeGroup.EIGHT, AgeGroup.TEN, AgeGroup.TWELVE];
 const HINT_COST = 10;
 
-// Simple seeded shuffle to keep letters consistent during re-renders
-const seededShuffle = (string: string, seed: string) => {
-  const array = string.split('');
-  let m = array.length, t, i;
-  let seedNum = seed.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  
-  while (m) {
-    i = Math.floor((seedNum * m) % m); // Simple pseudo-random
-    m--;
-    t = array[m];
-    array[m] = array[i];
-    array[i] = t;
-    seedNum++; 
+// Seeded shuffle, so the letters stay where they are during re-renders. The result is never
+// the word itself (unless every letter is the same), or the child would not need to think.
+const seededShuffle = (word: string, seed: string) => {
+  let a = 2166136261;
+  for (const ch of seed + '|' + word) a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
+  // mulberry32
+  const random = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const array = Array.from(word);
+    for (let i = array.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+    if (array.join('') !== word) return array;
   }
-  return array;
+  const array = Array.from(word);
+  return [...array.slice(1), array[0]];
 };
+
+const cellKeysOf = (w: WordPosition) =>
+  Array.from(w.word, (_, i) => (w.direction === 'across' ? `${w.row}-${w.col + i}` : `${w.row + i}-${w.col}`));
 
 export default function App() {
   // --- Global State ---
