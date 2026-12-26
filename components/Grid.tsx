@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { GameMode, PuzzleData, WordPosition } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { GameMode, PuzzleData } from '../types';
 
 interface GridProps {
   puzzle: PuzzleData;
@@ -27,7 +27,7 @@ export const Grid: React.FC<GridProps> = ({
 }) => {
   // Create a 2D map of the grid to easily find what letter belongs where
   const gridMap = useMemo(() => {
-    const map = new Map<string, { char: string, wordIds: string[], isStart?: boolean, wordObj?: WordPosition }>();
+    const map = new Map<string, { char: string, wordIds: string[], isStart?: boolean }>();
     
     puzzle.words.forEach(word => {
       for (let i = 0; i < word.word.length; i++) {
@@ -42,25 +42,36 @@ export const Grid: React.FC<GridProps> = ({
           char: word.word[i], 
           wordIds, 
           isStart: i === 0 || existing?.isStart,
-          wordObj: word
         });
       }
     });
     return map;
   }, [puzzle]);
 
+  // A picture put on a square that is not its own: the square shakes, so the child sees it.
+  const [wrongCell, setWrongCell] = useState<string | null>(null);
+  const wrongTimer = useRef<number | undefined>(undefined);
+  const showWrong = (key: string) => {
+    window.clearTimeout(wrongTimer.current);
+    setWrongCell(null);
+    requestAnimationFrame(() => setWrongCell(key));
+    wrongTimer.current = window.setTimeout(() => setWrongCell(null), 500);
+  };
+  useEffect(() => () => window.clearTimeout(wrongTimer.current), []);
+
   // Handle Drag Over for Word Mode
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
   };
 
-  const handleDrop = (e: React.DragEvent, wordId: string | undefined) => {
+  const handleDrop = (e: React.DragEvent, key: string, wordIds: string[]) => {
     e.preventDefault();
-    if (!wordId) return;
     const droppedWordId = e.dataTransfer.getData("text/plain");
-    // In Word Drag mode, we check if the dropped word matches the slot's word ID
-    if (droppedWordId === wordId) {
-      onDropWord(wordId);
+    // A shared square belongs to both its words: either picture may be dropped on it.
+    if (wordIds.includes(droppedWordId) && !solvedWords.includes(droppedWordId)) {
+      onDropWord(droppedWordId);
+    } else if (droppedWordId) {
+      showWrong(key);
     }
   };
 
@@ -108,7 +119,9 @@ export const Grid: React.FC<GridProps> = ({
     let textColorClass = "text-slate-700";
     let animationStyle = {};
 
-    if (isError) {
+    if (wrongCell === key) {
+        cellStyleClass = "bg-red-50 border-red-400 animate-shake z-20";
+    } else if (isError) {
         // Error state: Red, shake animation
         cellStyleClass = "bg-red-50 border-red-400 animate-shake z-20";
         textColorClass = "text-red-500";
@@ -143,8 +156,8 @@ export const Grid: React.FC<GridProps> = ({
         animationStyle = { animationDelay: `${baseDelay + (index * stagger)}ms` };
     }
     
-    // For Drag Words: The "Drop Zone" logic
-    const isDragTarget = mode === GameMode.DRAG_WORDS && !isAnyWordSolved && cellData.wordObj?.id;
+    // For Drag Words: The "Drop Zone" logic – a square with a word still to place
+    const isDragTarget = mode === GameMode.DRAG_WORDS && cellData.wordIds.some(id => !solvedWords.includes(id));
 
     return (
       <div
@@ -158,14 +171,17 @@ export const Grid: React.FC<GridProps> = ({
         style={animationStyle}
         onClick={() => {
           // Tryck pa en ruta: i DRAG_WORDS lagger vi ordet har om bilden ar vald.
-          if (mode === GameMode.DRAG_WORDS && selectedWordId && !isAnyWordSolved && cellData.wordIds.includes(selectedWordId)) {
-            onDropWord(selectedWordId);
-            return;
+          if (mode === GameMode.DRAG_WORDS && selectedWordId) {
+            if (cellData.wordIds.includes(selectedWordId)) {
+              onDropWord(selectedWordId);
+              return;
+            }
+            showWrong(key);
           }
           onCellClick(r, c);
         }}
         onDragOver={isDragTarget ? handleDragOver : undefined}
-        onDrop={isDragTarget ? (e) => handleDrop(e, cellData.wordObj?.id) : undefined}
+        onDrop={isDragTarget ? (e) => handleDrop(e, key, cellData.wordIds) : undefined}
       >
         {/* Number for crossword start */}
         {cellData.isStart && (
