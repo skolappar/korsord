@@ -161,6 +161,8 @@ export default function App() {
               setPuzzle(parsed.puzzle);
               setSolvedWords(parsed.solvedWords);
               setUserInputs(parsed.userInputs);
+              // A game saved before this fix may hold a finished word that never counted.
+              if (getMode(parsed.currentAge) !== GameMode.DRAG_WORDS) markCompletedWords(parsed.puzzle, parsed.userInputs);
               setCurrentAge(parsed.currentAge);
               setDifficulty(parsed.difficulty);
               setView('GAME');
@@ -217,13 +219,14 @@ export default function App() {
   };
 
   const handleCellClick = (r: number, c: number) => {
-    // Find word at this cell
+    // Find the words at this cell. A shared square prefers an unsolved word, and tapping
+    // it again switches to the other word.
     if (!puzzle) return;
-    const clickedWord = puzzle.words.find(w => {
-        const isHoriz = w.direction === 'across';
-        if (isHoriz) return w.row === r && c >= w.col && c < w.col + w.word.length;
-        else return w.col === c && r >= w.row && r < w.row + w.word.length;
-    });
+    const words = puzzle.words.filter(w => cellKeysOf(w).includes(`${r}-${c}`));
+    const unsolved = words.filter(w => !solvedWords.includes(w.id));
+    const pool = unsolved.length ? unsolved : words;
+    const current = pool.findIndex(w => w.id === activeWordId);
+    const clickedWord = pool[(current + 1) % pool.length];
 
     if (clickedWord) {
         setActiveWordId(clickedWord.id);
@@ -294,28 +297,22 @@ export default function App() {
             hintedWords.current.add(word.id);
             report('hint');
 
-            // Check if word is now complete
-            checkWordCompletion(word, newInputs);
+            markCompletedWords(puzzle, newInputs);
         }
     }
   };
 
-  const checkWordCompletion = (word: any, inputs: Record<string, string>) => {
-        let isWordCorrect = true;
-        for(let i=0; i<word.word.length; i++) {
-            const r = word.direction === 'across' ? word.row : word.row + i;
-            const c = word.direction === 'across' ? word.col + i : word.col;
-            const k = `${r}-${c}`;
-            if (inputs[k] !== word.word[i]) {
-                isWordCorrect = false;
-                break;
-            }
-        }
-
-        if (isWordCorrect) {
-            setSolvedWords(prev => [...prev, word.id]);
-            setActiveWordId(null);
-        }
+  // Every word whose squares all hold the right letter is solved – also one that was
+  // finished through a square it shares with the word being typed.
+  const markCompletedWords = (p: PuzzleData, inputs: Record<string, string>) => {
+        const done = p.words
+            .filter(w => cellKeysOf(w).every((k, i) => inputs[k] === w.word[i]))
+            .map(w => w.id);
+        setSolvedWords(prev => {
+            const added = done.filter(id => !prev.includes(id));
+            return added.length ? [...prev, ...added] : prev;
+        });
+        if (activeWordId && done.includes(activeWordId)) setActiveWordId(null);
   };
 
   const handleVirtualKey = (char: string) => {
@@ -344,7 +341,7 @@ export default function App() {
           const key = `${targetR}-${targetC}`;
           const newInputs = { ...userInputs, [key]: char };
           setUserInputs(newInputs);
-          checkWordCompletion(word, newInputs);
+          markCompletedWords(puzzle, newInputs);
           // The word is full but wrong: the child has to try again.
           const letters = Array.from(word.word, (_, i) => newInputs[word.direction === 'across' ? `${word.row}-${word.col + i}` : `${word.row + i}-${word.col}`]);
           if (letters.every(Boolean) && letters.join('') !== word.word) {
